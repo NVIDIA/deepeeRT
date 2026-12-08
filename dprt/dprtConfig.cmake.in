@@ -14,6 +14,10 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_dependency(Threads)
 # the (static) dprt library links against the cuda runtime and driver
 find_dependency(CUDAToolkit)
+# ... and, if built with the owl backend, against owl
+if (@DPRT_EXP_OWL@)
+  find_dependency(owl)
+endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/dprt-config.cmake)
 
