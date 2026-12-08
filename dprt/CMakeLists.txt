@@ -64,6 +64,11 @@ endif()
 target_link_libraries(dprt PRIVATE
 #  $<BUILD_INTERFACE:dprt_cuBQL>
   $<BUILD_INTERFACE:dprt_common>
+  # listed directly (not only through dprt_common) so they also end
+  # up in the exported target: users of the installed static library
+  # need to link the cuda runtime and driver, too
+  CUDA::cuda_driver
+  CUDA::cudart_static
 )
 
 set_target_properties(dprt

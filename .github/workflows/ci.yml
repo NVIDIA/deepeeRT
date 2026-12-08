@@ -1,0 +1,197 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Builds deepeeRT (library + miniapps) on Linux and Windows against
+# CUDA, installs it, and builds/runs a small downstream project
+# (.github/ci/install-test) against the installed package. The hosted
+# runners have no GPU, so nothing here traces rays.
+#
+# CUDA is installed straight from NVIDIA (apt repository on Linux,
+# network installer on Windows); no third-party actions are used.
+
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.os }} · CUDA ${{ matrix.cuda }} · ${{ matrix.config }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, cuda: "13.0", config: Release }
+          - { os: ubuntu-24.04, cuda: "13.0", config: Debug   }
+          - { os: ubuntu-24.04, cuda: "12.6", config: Release }
+          - { os: ubuntu-22.04, cuda: "12.6", config: Release }
+    env:
+      CUDA_VERSION: ${{ matrix.cuda }}
+      BUILD_TYPE: ${{ matrix.config }}
+      INSTALL_DIR: ${{ github.workspace }}/install
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install CUDA ${{ matrix.cuda }}
+        run: |
+          set -euo pipefail
+          distro="ubuntu$(lsb_release -rs | tr -d .)"
+          keyring=cuda-keyring_1.1-1_all.deb
+          # the keyring package also registers the repository itself
+          wget -q "https://developer.download.nvidia.com/compute/cuda/repos/${distro}/x86_64/${keyring}"
+          sudo dpkg -i "${keyring}"
+          rm "${keyring}"
+          sudo apt-get update
+          v="${CUDA_VERSION/./-}"
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            "cuda-nvcc-${v}" \
+            "cuda-cudart-dev-${v}" \
+            "cuda-driver-dev-${v}" \
+            "cuda-cccl-${v}"
+          cuda_home="/usr/local/cuda-${CUDA_VERSION}"
+          "${cuda_home}/bin/nvcc" --version
+          echo "${cuda_home}/bin"              >> "$GITHUB_PATH"
+          echo "CUDAToolkit_ROOT=${cuda_home}" >> "$GITHUB_ENV"
+          echo "CUDACXX=${cuda_home}/bin/nvcc" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+          -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Install
+        run: cmake --install build
+
+      - name: Build downstream project against installed package
+        run: |
+          cmake -S .github/ci/install-test -B build-install-test -G Ninja \
+            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DCMAKE_PREFIX_PATH="$INSTALL_DIR"
+          cmake --build build-install-test
+
+      - name: Run downstream project
+        run: |
+          ./build-install-test/dprt_consumer_c
+          ./build-install-test/dprt_consumer_cpp
+
+  windows:
+    name: ${{ matrix.os }} · CUDA ${{ matrix.cuda }} · ${{ matrix.config }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, cuda: "13.0.2", config: Release }
+          - { os: windows-2022, cuda: "12.6.2", config: Release }
+    env:
+      CUDA_VERSION: ${{ matrix.cuda }}
+      BUILD_TYPE: ${{ matrix.config }}
+      INSTALL_DIR: ${{ github.workspace }}/install
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install CUDA ${{ matrix.cuda }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v  = $env:CUDA_VERSION
+          $mm = ($v -split '\.')[0..1] -join '.'
+          $url = "https://developer.download.nvidia.com/compute/cuda/$v/network_installers/cuda_${v}_windows_network.exe"
+          $exe = Join-Path $env:RUNNER_TEMP 'cuda_network_installer.exe'
+          Write-Output "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          # silent install of the full toolkit; Start-Process does not
+          # fail on a non-zero exit code by itself, so check explicitly
+          $p = Start-Process -FilePath $exe -ArgumentList '-s' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA installer failed with exit code $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$mm"
+          $nvcc = Join-Path $cudaPath 'bin\nvcc.exe'
+          if (-not (Test-Path $nvcc)) { throw "nvcc not found at $nvcc" }
+          & $nvcc --version
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $cudaPath 'bin')
+          Add-Content -Path $env:GITHUB_ENV  -Value "CUDA_PATH=$cudaPath"
+          Add-Content -Path $env:GITHUB_ENV  -Value "CUDAToolkit_ROOT=$cudaPath"
+          Add-Content -Path $env:GITHUB_ENV  -Value "CUDACXX=$nvcc"
+
+      # Use Ninja with the MSVC developer environment rather than the
+      # Visual Studio generator: that way the build does not depend on
+      # which Visual Studio version the runner image ships, nor on
+      # CUDA's Visual Studio integration.
+      - name: Set up MSVC environment
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * `
+                  -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+                  -property installationPath
+          if (-not $vs) { throw 'no Visual Studio with C++ tools found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          Write-Output "Using $vcvars"
+          # import everything vcvars64 sets into the following steps
+          cmd /c "`"$vcvars`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              Add-Content -Path $env:GITHUB_ENV -Value "$($Matches[1])=$($Matches[2])"
+            }
+          }
+
+      - name: Ensure Ninja is available
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja --no-progress -y
+          }
+          ninja --version
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE"
+          -DCMAKE_INSTALL_PREFIX="$env:INSTALL_DIR"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Install
+        run: cmake --install build
+
+      - name: Build downstream project against installed package
+        run: |
+          cmake -S .github/ci/install-test -B build-install-test -G Ninja `
+            -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" `
+            -DCMAKE_PREFIX_PATH="$env:INSTALL_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-install-test
+
+      - name: Run downstream project
+        run: |
+          ./build-install-test/dprt_consumer_c.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./build-install-test/dprt_consumer_cpp.exe
