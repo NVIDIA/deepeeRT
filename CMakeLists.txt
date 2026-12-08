@@ -57,6 +57,7 @@ else()
   add_subdirectory(submodules/cuBQL EXCLUDE_FROM_ALL builddir_cuBQL)
 endif()
 
+include(GNUInstallDirs)
 add_subdirectory(dprt)
 
 if (NOT (${CMAKE_CURRENT_SOURCE_DIR} STREQUAL ${CMAKE_SOURCE_DIR}))
@@ -73,7 +74,6 @@ endif()
 # install target(s)
 # ==================================================================
 
-include(GNUInstallDirs)
 
 set(DPRT_CMAKE_INSTALL_DESTINATION
   ${CMAKE_INSTALL_LIBDIR}/cmake/dprt-${DPRT_VERSION}#${PROJECT_VERSION}
@@ -135,7 +135,7 @@ configure_file(
 )
 install(
   DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/include/dprt
-  DESTINATION ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
 
