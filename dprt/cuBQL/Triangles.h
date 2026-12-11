@@ -6,6 +6,7 @@
 
 #include "dprt/cuBQL/CuBQLBackend.h"
 #include "dprt/Triangles.h"
+#include "dprt/cuBQL/Trace.h"
 
 namespace dprt {
   namespace cubql_cuda {
@@ -50,6 +51,9 @@ namespace dprt {
         TriangleMesh::DD *meshes;
         PrimRef          *primRefs;
         impl_bvh_t        bvh;
+        /*! the same bvh, with leaves indexing leaf-ordered triangle
+            arrays */
+        TriBVH            triBVH;
       };
       
       TrianglesGroup(Context *context,
@@ -63,13 +67,46 @@ namespace dprt {
         dd.meshes = d_meshDDs;
         dd.primRefs = d_primRefs;
         dd.bvh = bvh;
+        dd.triBVH = { bvh.nodes, d_tris, d_triMeta, wideBVH.nodes };
         return dd;
       }
       
       impl_bvh_t        bvh;
       TriangleMesh::DD *d_meshDDs;
       PrimRef          *d_primRefs;
+      /*! host-side copies of the meshes' device data, and their
+          prim counts (used to build 'flattened' models) */
+      std::vector<TriangleMesh::DD> h_meshDDs;
+      std::vector<int>              h_meshPrimCounts;
+      /*! leaf-ordered triangles and their hit data (see Trace.h) */
+      TriVerts         *d_tris    = 0;
+      TriMeta          *d_triMeta = 0;
+      WideBVH           wideBVH;
     };
+
+#ifndef DPRT_OMP
+    /*! computes prim refs and bounds for all triangles of one mesh */
+    __global__
+    void generateTriangleInputs(Kernel   kernel,
+                                int      meshID,
+                                PrimRef *primRefs,
+                                impl_box_t *primBounds,
+                                int      numTrisThisMesh,
+                                TriangleMesh::DD mesh);
+    
+    /*! creates (allocates and fills) the leaf-ordered triangle
+        arrays for a bvh that was built over the given prim refs: slot
+        k of the arrays gets the triangle that bvh.primIDs[k] refers
+        to. If d_refInstIDs is non-null, it specifies the instance ID
+        of each prim ref (for 'flattened' models), else instIDs are
+        -1 */
+    void gatherTris(TriVerts *&d_tris,
+                    TriMeta  *&d_triMeta,
+                    const impl_bvh_t &bvh,
+                    const PrimRef *d_primRefs,
+                    const TriangleMesh::DD *d_meshes,
+                    const int *d_refInstIDs);
+#endif
 
     inline __cubql_both
     impl_triangle_t TriangleMesh::DD::getTriangle(uint32_t primID, bool dbg) const
