@@ -13,16 +13,16 @@ include(CMakeFindDependencyMacro)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_dependency(Threads)
 
-include(${CMAKE_CURRENT_LIST_DIR}/deepeeRT-config.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/dprt-config.cmake)
 
-if (NOT TARGET deepeeRT::deepeeRT)
+if (NOT TARGET dprt::dprt)
   message(FATAL_ERROR "CMAKE_PREFIX_PATH or deepeeRT_DIR are pointing to a \
   deepeeRT build directory. Please do a full install of deepeeRT \
   (e.g. 'make install') and point to where you installed it \
   (CMAKE_INSTALL_PREFIX in your build of deepeeRT). \
   Consuming deepeeRT from a build directory is not supported.")
 endif()
-set(deepeeRT_FOUND ON)
+set(dprt_FOUND ON)
 
 set(DEEPEERT_DATAROOTDIR
   ${CMAKE_CURRENT_LIST_DIR}/../../../@CMAKE_INSTALL_DATAROOTDIR@/deepeeRT

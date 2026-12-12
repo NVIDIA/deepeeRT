@@ -22,7 +22,9 @@ if (DPRT_OMP)
   project(DPRT VERSION ${DPRT_VERSION} LANGUAGES C CXX)
   set(CUBQL_DISABLE_CUDA ON)
 else()
-  set(CMAKE_CUDA_ARCHITECTURES native)
+  if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES native)
+  endif()
   project(DPRT VERSION ${DPRT_VERSION} LANGUAGES C CXX CUDA)
 endif()
 
@@ -56,6 +58,10 @@ if (DPRT_USE_LOCAL_CUBQL)
 else()
   add_subdirectory(submodules/cuBQL EXCLUDE_FROM_ALL builddir_cuBQL)
 endif()
+
+# needs to come before dprt/ uses CMAKE_INSTALL_INCLUDEDIR in its
+# install interface (else the first configure leaves that empty)
+include(GNUInstallDirs)
 
 add_subdirectory(dprt)
 
