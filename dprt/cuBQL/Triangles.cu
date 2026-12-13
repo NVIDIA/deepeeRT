@@ -29,6 +29,48 @@ namespace dprt {
       primBounds[tid] = bb;
     }
     
+#ifndef DPRT_OMP
+    __global__
+    void g_gatherTris(TriVerts *tris,
+                      TriMeta  *meta,
+                      const uint32_t *bvhPrimIDs,
+                      uint32_t  numPrims,
+                      const PrimRef *primRefs,
+                      const TriangleMesh::DD *meshes,
+                      const int *refInstIDs)
+    {
+      uint32_t tid = threadIdx.x+blockIdx.x*blockDim.x;
+      if (tid >= numPrims) return;
+      uint32_t refID = bvhPrimIDs[tid];
+      PrimRef ref = primRefs[refID];
+      const TriangleMesh::DD &mesh = meshes[ref.geomID];
+      vec3i idx = mesh.indices[ref.primID];
+      tris[tid] = { mesh.vertices[idx.x],
+                    mesh.vertices[idx.y],
+                    mesh.vertices[idx.z] };
+      meta[tid] = { ref.primID,
+                    refInstIDs ? refInstIDs[refID] : -1,
+                    mesh.userData,
+                    refID };
+    }
+
+    void gatherTris(TriVerts *&d_tris,
+                    TriMeta  *&d_triMeta,
+                    const impl_bvh_t &bvh,
+                    const PrimRef *d_primRefs,
+                    const TriangleMesh::DD *d_meshes,
+                    const int *d_refInstIDs)
+    {
+      uint32_t n = bvh.numPrims;
+      cudaMalloc((void**)&d_tris,    std::max(n,1u)*sizeof(TriVerts));
+      cudaMalloc((void**)&d_triMeta, std::max(n,1u)*sizeof(TriMeta));
+      if (n > 0)
+        g_gatherTris<<<divRoundUp(n,128u),128>>>
+          (d_tris,d_triMeta,bvh.primIDs,n,d_primRefs,d_meshes,d_refInstIDs);
+      CUBQL_CUDA_SYNC_CHECK();
+    }
+#endif
+    
     TriangleMesh::TriangleMesh(Context         *context,
                                uint64_t         userData,
                                const vec3d     *vertexArray,
@@ -55,8 +97,10 @@ namespace dprt {
       for (auto _geom : meshes) {
         TriangleMesh *geom = (TriangleMesh*)_geom;
         devMeshes.push_back(geom->getDD());
+        h_meshPrimCounts.push_back((int)geom->indices.count);
         numTrisTotal += geom->indices.count;
       }
+      h_meshDDs = devMeshes;
       impl_box_t   *d_primBounds = nullptr;
 #ifdef DPRT_OMP
       d_meshDDs
@@ -180,6 +224,8 @@ namespace dprt {
       
       cudaFree(d_primBounds);
       CUBQL_CUDA_SYNC_CHECK();
+      gatherTris(d_tris,d_triMeta,bvh,d_primRefs,d_meshDDs,nullptr);
+      wideBVH = collapseToWide(bvh,false);
 #endif
     }
   
@@ -194,6 +240,9 @@ namespace dprt {
       CUBQL_CUDA_SYNC_CHECK();
       cudaFree(d_meshDDs);
       cudaFree(d_primRefs);
+      cudaFree(d_tris);
+      cudaFree(d_triMeta);
+      freeWide(wideBVH);
       ::cuBQL::cuda::free(bvh);
       CUBQL_CUDA_SYNC_CHECK();
 #endif

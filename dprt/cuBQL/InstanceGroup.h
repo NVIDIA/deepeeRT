@@ -52,6 +52,27 @@ namespace dprt {
           not the case */
       bool              *d_hasAnyActualTransform = 0;
       impl_bvh_t bvh;
+
+#ifndef DPRT_OMP
+      /*! if all instances have unit transforms (and there's more than
+          one of them), all instances' triangles get merged into a
+          single BVH, which can then be traced with a single-level
+          traversal, without any instance-level overlap */
+      void buildFlattened(const std::vector<dprt::TrianglesGroup *> &groups);
+      /*! triangle bvh of the first instance's group (for single,
+          non-transformed instance models) */
+      TriBVH      firstGroupTriBVH;
+      bool        isFlattened = false;
+      /*! work counter for persistent trace kernels */
+      int        *d_rayCounter = 0;
+      impl_bvh_t  flatBVH;
+      TriVerts   *d_flatTris    = 0;
+      TriMeta    *d_flatTriMeta = 0;
+      WideBVH     flatWide;
+      /*! the instance-level bvh, collapsed to 4-wide nodes, with leaf
+          offsets = instance IDs */
+      WideBVH     tlasWide;
+#endif
     };
     
   }

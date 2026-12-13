@@ -9,6 +9,9 @@ add_library(dprt_cuBQL OBJECT
   Triangles.cu
   InstanceGroup.h
   InstanceGroup.cu
+  WideBVH.h
+  WideBVH.cu
+  Trace.h
 )
 target_link_libraries(dprt_cuBQL
   PUBLIC
