@@ -52,6 +52,16 @@ if ((${CMAKE_CURRENT_SOURCE_DIR} STREQUAL ${CMAKE_SOURCE_DIR}))
   SET(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 endif()
 
+if (MSVC)
+  # the CCCL headers in newer CUDA versions refuse to compile with
+  # MSVC's traditional preprocessor (needs to come before cuBQL, which
+  # includes them, too)
+  add_compile_options(
+    $<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>
+    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/Zc:preprocessor>
+  )
+endif()
+
 option(DPRT_USE_LOCAL_CUBQL "Use *local* cuBQL" OFF)
 mark_as_advanced(DPRT_USE_LOCAL_CUBQL)
 if (DPRT_USE_LOCAL_CUBQL)
