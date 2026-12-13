@@ -35,7 +35,7 @@
 
 #pragma once
 
-#include <sys/types.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define DPRT_VERSION_MAJOR @DPRT_VERSION_MAJOR@
@@ -79,18 +79,18 @@ typedef struct _DPRTContext       *DPRTContext;
 typedef enum { DPRT_CONTEXT_GPU } DPRTContextType;
 
 /*! default value for any 'flags'-type function argument */
-#define DPRT_FLAGS_NONE (uint64_t(0))
+#define DPRT_FLAGS_NONE ((uint64_t)0)
 #define DPRT_FLAGS_DEFAULT DPRT_FLAGS_NONE
 
 /*! if enabled, we will skip all intersections with triangles whose
   normal faces TOWARDS the origin (ie, cull iff dot(ray.dir,N)<0).
   Only applies to dprtTrace() */
-#define DPRT_CULL_FRONT (uint64_t(1ull<<0))
+#define DPRT_CULL_FRONT ((uint64_t)1<<0)
 
 /*! if enabled, we will skip all intersections with triangles whose
   normal faces AWAY the origin (ie, cull iff dot(ray.dir,N)>0).
   Only applies to dprtTrace()  */
-#define DPRT_CULL_BACK  (uint64_t(1ull<<1))
+#define DPRT_CULL_BACK  ((uint64_t)1<<1)
 
 /*! only applies to flags that refer to a pointer to a data; specifies
     that the app guarantees this pointer to point to 'persistent' data
@@ -102,33 +102,33 @@ typedef enum { DPRT_CONTEXT_GPU } DPRTContextType;
 
 /*! a three-tuple of 32-bit integer values, used to represent
   vertex indices of a triangle mesh */
-struct DPRTint3 { int32_t x,y,z; };
+typedef struct DPRTint3 { int32_t x,y,z; } DPRTint3;
 /*! a three-tuple of double-precision floats; used to represent
   any sort of double-precision vector or point */
-struct DPRTvec3 { double  x,y,z; };
+typedef struct DPRTvec3 { double  x,y,z; } DPRTvec3;
 // struct DPRTvec4 { double  x,y,z,w; };
 
 /*! affine transform matrix, for instances (with embree-style naming,
   'p' for the translation/offset part, 'l' for the linear
   transform/rotational part, and vx,vy,vz for the vectors of that
   3x3 linear transform */
-struct DPRTAffine {
+typedef struct DPRTAffine {
   struct {
     DPRTvec3 vx;
     DPRTvec3 vy;
     DPRTvec3 vz;
   } l;
   DPRTvec3 p;
-};
+} DPRTAffine;
   
-struct DPRTRay {
+typedef struct DPRTRay {
   DPRTvec3 origin;
   DPRTvec3 direction;
   double   tMin;
   double   tMax;
-};
+} DPRTRay;
 
-struct DPRTHit {
+typedef struct DPRTHit {
   /*! index of prim within the geometry it was created in. A value of
     '-1' means 'no hit' */
   int32_t primID;
@@ -143,7 +143,7 @@ struct DPRTHit {
   /*! distance to hit. */
   double   t;
   double   u, v;
-};
+} DPRTHit;
 
 DPRT_API
 DPRTContext dprtContextCreate(DPRTContextType contextType,
@@ -235,7 +235,8 @@ void dprtTrace(/*! the model we want the rays to be traced against */
                /*! number of rays that need tracing. d_rays and
                  d_hits *must* have (at least) that many entires */
                int numRays,
-               uint64_t flags = 0ull);
+               uint64_t flags
+               DPRT_IF_CPP(= DPRT_FLAGS_DEFAULT));
 
 /*! frees a previously created model. This should also free all the
   memory that this model object has created for internal
