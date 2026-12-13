@@ -27,16 +27,20 @@ embed_ptx(
   )
 
 
+# compile the embedded-ptx C file directly into dprt_owl (and thus into
+# the static libdprt.a) - linking the devCode-ptx static library would
+# not carry its 'devCode_ptx' symbol into the installed libdprt.a
+get_target_property(DPRT_OWL_EMBEDDED_PTX_SOURCES devCode-ptx SOURCES)
 add_library(dprt_owl OBJECT
   OWLBackend.h
   OWLBackend.cpp
+  ${DPRT_OWL_EMBEDDED_PTX_SOURCES}
 )
 target_link_libraries(dprt_owl
   PUBLIC
   dprt_common
   cuBQL
   owl::owl
-  devCode-ptx
 )
 
 if (DPRT_OMP)
@@ -58,4 +62,7 @@ endif()
 
 target_link_libraries(dprt PRIVATE
   $<BUILD_INTERFACE:dprt_owl>
+  # listed directly so it also ends up in the exported target: users of
+  # the installed static library need to link owl, too
+  owl::owl
 )
