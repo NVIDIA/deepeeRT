@@ -34,6 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: ubuntu-26.04, cuda: "13.5", config: Release }
           - { os: ubuntu-24.04, cuda: "13.0", config: Release }
           - { os: ubuntu-24.04, cuda: "13.0", config: Debug   }
           - { os: ubuntu-24.04, cuda: "12.6", config: Release }
@@ -60,12 +61,15 @@ jobs:
           rm "${keyring}"
           sudo apt-get update
           v="${CUDA_VERSION/./-}"
+          # newer CUDA versions ship CCCL as 'cccl-*', not 'cuda-cccl-*'
+          cccl="cuda-cccl-${v}"
+          apt-cache show "${cccl}" >/dev/null 2>&1 || cccl="cccl-${v}"
           sudo apt-get install -y --no-install-recommends \
             ninja-build \
             "cuda-nvcc-${v}" \
             "cuda-cudart-dev-${v}" \
             "cuda-driver-dev-${v}" \
-            "cuda-cccl-${v}"
+            "${cccl}"
           cuda_home="/usr/local/cuda-${CUDA_VERSION}"
           "${cuda_home}/bin/nvcc" --version
           echo "${cuda_home}/bin"              >> "$GITHUB_PATH"
@@ -104,6 +108,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # (Windows Server 2025 image with Visual Studio 2026)
+          - { os: windows-2025-vs2026, cuda: "13.5.1", config: Release }
           - { os: windows-2022, cuda: "13.0.2", config: Release }
           - { os: windows-2022, cuda: "12.6.2", config: Release }
     env:
@@ -125,7 +131,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $v  = $env:CUDA_VERSION
           $mm = ($v -split '\.')[0..1] -join '.'
-          $url = "https://developer.download.nvidia.com/compute/cuda/$v/network_installers/cuda_${v}_windows_network.exe"
+          # as of 13.4 the installer's name includes the architecture
+          $arch = if ([version]$v -ge [version]'13.4') { '_x86_64' } else { '' }
+          $url = "https://developer.download.nvidia.com/compute/cuda/$v/network_installers/cuda_${v}_windows${arch}_network.exe"
           $exe = Join-Path $env:RUNNER_TEMP 'cuda_network_installer.exe'
           Write-Output "Downloading $url"
           Invoke-WebRequest -Uri $url -OutFile $exe
