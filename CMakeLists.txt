@@ -11,6 +11,7 @@ set(DPRT_VERSION ${DPRT_VERSION_MAJOR}.${DPRT_VERSION_MINOR}.${DPRT_VERSION_PATC
 set(CMAKE_BUILD_TYPE_INIT "Release")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CUDA_STANDARD 20)
 
 option(DPRT_OMP "Enable experimental OpenMP build" OFF)
 
@@ -22,7 +23,7 @@ if (DPRT_OMP)
   project(DPRT VERSION ${DPRT_VERSION} LANGUAGES C CXX)
   set(CUBQL_DISABLE_CUDA ON)
 else()
-  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
     set(CMAKE_CUDA_ARCHITECTURES native)
   endif()
   project(DPRT VERSION ${DPRT_VERSION} LANGUAGES C CXX CUDA)
@@ -51,6 +52,16 @@ if ((${CMAKE_CURRENT_SOURCE_DIR} STREQUAL ${CMAKE_SOURCE_DIR}))
   SET(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 endif()
 
+if (MSVC)
+  # the CCCL headers in newer CUDA versions refuse to compile with
+  # MSVC's traditional preprocessor (needs to come before cuBQL, which
+  # includes them, too)
+  add_compile_options(
+    $<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>
+    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/Zc:preprocessor>
+  )
+endif()
+
 option(DPRT_USE_LOCAL_CUBQL "Use *local* cuBQL" OFF)
 mark_as_advanced(DPRT_USE_LOCAL_CUBQL)
 if (DPRT_USE_LOCAL_CUBQL)
@@ -58,6 +69,10 @@ if (DPRT_USE_LOCAL_CUBQL)
 else()
   add_subdirectory(submodules/cuBQL EXCLUDE_FROM_ALL builddir_cuBQL)
 endif()
+
+# needs to come before dprt/ uses CMAKE_INSTALL_INCLUDEDIR in its
+# install interface (else the first configure leaves that empty)
+include(GNUInstallDirs)
 
 add_subdirectory(dprt)
 
@@ -75,7 +90,6 @@ endif()
 # install target(s)
 # ==================================================================
 
-include(GNUInstallDirs)
 
 set(DPRT_CMAKE_INSTALL_DESTINATION
   ${CMAKE_INSTALL_LIBDIR}/cmake/dprt-${DPRT_VERSION}#${PROJECT_VERSION}
@@ -137,7 +151,7 @@ configure_file(
 )
 install(
   DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/include/dprt
-  DESTINATION ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
 
